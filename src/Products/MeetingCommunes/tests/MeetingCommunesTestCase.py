@@ -14,7 +14,7 @@ class MeetingCommunesTestCase(PloneMeetingTestCase, MeetingCommunesTestingHelper
     # by default, PloneMeeting's test file testPerformances.py and
     # testConversionWithDocumentViewer.py' are ignored, override the subproductIgnoredTestFiles
     # attribute to take these files into account
-    subproductIgnoredTestFiles = ['test_robot.py', 'testPerformances.py', 'testContacts.py']
+    subproductIgnoredTestFiles = ['test_robot.py', 'testPerformances.py', 'testContacts.py', 'testMigrations.py']
 
     layer = MC_TESTING_PROFILE_FUNCTIONAL
 
