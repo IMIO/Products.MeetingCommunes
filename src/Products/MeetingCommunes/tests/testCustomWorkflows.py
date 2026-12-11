@@ -230,3 +230,87 @@ class testCustomWorkflows(MeetingCommunesTestCase):
         self.assertEqual(vendors_advice.query_state(), 'advice_given')
         self.assertTrue(vendors_advice.advice_hide_during_redaction)
         self.assertTrue(item.adviceIndex[self.vendors_uid]['hidden_during_redaction'])
+
+    def test_pm_Show_advice_on_final_wf_transition_when_item_leaves_waiting_advices(self):
+        """Test ToolPloneMeeting.advisersConfig 'show_advice_on_final_wf_transition'
+           when the finances advice is hidden by default and only given while the item
+           is waiting advices.  The advice is hidden again when going back from it's final
+           WF state.  When the item leaves the waiting advices state, the advice is given
+           by the application ('advice_given'), it is not hidden again if it was shown
+           when it reached it's final WF state."""
+        # ease override by subproducts
+        if not self._check_wfa_available(['add_advicecreated_state'], related_to="MeetingAdvice") or \
+           not self._check_wfa_available(['waiting_advices',
+                                          'waiting_advices_from_last_val_level',
+                                          'waiting_advices_adviser_send_back',
+                                          'waiting_advices_adviser_may_validate']):
+            return
+
+        self._configureFinancesAdvice(enable_add_advicecreated=True)
+        cfg = self.meetingConfig
+        self._enablePrevalidation(cfg)
+        self._activate_wfas(('waiting_advices',
+                             'waiting_advices_from_last_val_level',
+                             'waiting_advices_adviser_send_back',
+                             'waiting_advices_adviser_may_validate'))
+        # get the waiting advices state id from the item WF as it depends on the validation levels
+        item_wf = self.wfTool.getWorkflowsFor(cfg.getItemTypeName())[0]
+        waiting_advices_state = item_wf.transitions['wait_advices_from_prevalidated'].new_state_id
+        cfg.setItemAdviceStates((waiting_advices_state, ))
+        cfg.setItemAdviceEditStates((waiting_advices_state, ))
+        cfg.setItemAdviceViewStates((waiting_advices_state, ))
+        cfg.setDefaultAdviceHiddenDuringRedaction(('meetingadvicefinances', ))
+        # finances advice automatically asked with a delay
+        cfg.setCustomAdvisers(
+            [{'row_id': 'unique_id_123',
+              'org': self.vendors_uid,
+              'gives_auto_advice_on': 'python: True',
+              'for_item_created_from': '2016/08/08',
+              'delay': '10',
+              'delay_label': ''}, ])
+
+        def _create_item_waiting_advices_with_advice():
+            self.changeUser('pmCreator1')
+            item = self.create('MeetingItem')
+            self.assertEqual(item.adviceIndex.keys(), [self.vendors_uid])
+            self.prevalidateItem(item)
+            self.changeUser('pmReviewer1')
+            self.do(item, 'wait_advices_from_prevalidated')
+            # advice is hidden by default
+            self.changeUser('pmReviewer2')
+            advice = self.add_advice(
+                item, advice_type=u'negative', advice_portal_type='meetingadvicefinances')
+            self.assertEqual(advice.query_state(), 'advicecreated')
+            self.assertTrue(advice.advice_hide_during_redaction)
+            self.assertTrue(item.adviceIndex[self.vendors_uid]['hidden_during_redaction'])
+            return item, advice
+
+        # sent back by adviser before the advice is signed, the advice is
+        # given by the application but it did not reach it's final WF state, it stays hidden
+        item, advice = _create_item_waiting_advices_with_advice()
+        self.do(item, 'backTo_prevalidated_from_waiting_advices')
+        self.assertEqual(advice.query_state(), 'advice_given')
+        self.assertTrue(advice.advice_hide_during_redaction)
+        self.assertTrue(item.adviceIndex[self.vendors_uid]['hidden_during_redaction'])
+
+        # signed advice is shown
+        item, advice = _create_item_waiting_advices_with_advice()
+        self.do(advice, 'proposeToFinancialManager')
+        self.assertTrue(advice.advice_hide_during_redaction)
+        self.assertTrue(item.adviceIndex[self.vendors_uid]['hidden_during_redaction'])
+        self.do(advice, 'signFinancialAdvice')
+        self.assertFalse(advice.advice_hide_during_redaction)
+        self.assertFalse(item.adviceIndex[self.vendors_uid]['hidden_during_redaction'])
+        # going back from the final WF state, the advice is hidden again
+        self.do(advice, 'backToProposedToFinancialManager')
+        self.assertTrue(advice.advice_hide_during_redaction)
+        self.assertTrue(item.adviceIndex[self.vendors_uid]['hidden_during_redaction'])
+        self.do(advice, 'signFinancialAdvice')
+        self.assertFalse(advice.advice_hide_during_redaction)
+        self.assertFalse(item.adviceIndex[self.vendors_uid]['hidden_during_redaction'])
+        # validated by adviser, the advice is given by the application and is not hidden again
+        self.do(item, 'backTo_validated_from_waiting_advices')
+        self.assertEqual(item.query_state(), 'validated')
+        self.assertEqual(advice.query_state(), 'advice_given')
+        self.assertFalse(advice.advice_hide_during_redaction)
+        self.assertFalse(item.adviceIndex[self.vendors_uid]['hidden_during_redaction'])

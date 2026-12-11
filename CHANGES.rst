@@ -12,6 +12,12 @@ The Products.MeetingCommunes version must be the same as the Products.PloneMeeti
   [gbastien]
 - Added sample icons for `Annex to sign` and `Signed annex` annexes types.
   [gbastien]
+- Added `test_pm_Show_advice_on_final_wf_transition_when_item_leaves_waiting_advices`
+  that will test that a finances advice shown when it reached it's workflow final state
+  is hidden again when going back from this final state but not when the item leaves
+  the waiting advices state and the advice is set to `advice_given`, and that a not
+  signed advice stays hidden.
+  [gbastien]
 
 4.2.16 (2025-12-22)
 -------------------
