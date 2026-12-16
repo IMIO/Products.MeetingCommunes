@@ -5,7 +5,7 @@ Products.MeetingCommunes Changelog
 The Products.MeetingCommunes version must be the same as the Products.PloneMeeting version
 
 
-4.2.17 (unreleased)
+4.2.17 (2026-12-16)
 -------------------
 
 - Adapted follow-up templates to test if show_field follow-up.
