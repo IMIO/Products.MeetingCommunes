@@ -285,13 +285,13 @@ class testCustomViews(MeetingCommunesTestCase):
         cfg.setItemAdviceEditStates(('itemcreated',))
         cfg.setItemAdviceViewStates(('itemcreated',))
 
-    def _give_advice(self, item, adviser_group_uid, adviser_user_id, advice_id='meetingadvice'):
+    def _give_advice(self, item, adviser_group_uid, adviser_user_id, advice_id='meetingadvice', hide_during_redaction=False):
         self.changeUser(adviser_user_id)
         createContentInContainer(
             item, advice_id,
             **{'advice_group': adviser_group_uid,
                'advice_type': u'positive',
-               'advice_hide_during_redaction': False,
+               'advice_hide_during_redaction': hide_during_redaction,
                'advice_comment': richtextval(u'My comment')})
 
     def test_getItemAdviceTransmissionDate(self):
@@ -429,6 +429,7 @@ class testCustomViews(MeetingCommunesTestCase):
         self.assertEqual(len(result), 1)
         result = helper.print_finance_advice(['simple'])
         self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]['finance_case'], 'simple')
 
         self.changeUser('pmCreator1')
         item1.setOptionalAdvisers((new_group_uid, self.vendors_uid, self.developers_uid))
@@ -448,6 +449,22 @@ class testCustomViews(MeetingCommunesTestCase):
 
         # assert other cases
         self.handle_finance_cases('simple', helper)
+
+        # advice hidden during redaction is only shown when show_hidden=True,
+        # also for the advisers of the group
+        self.changeUser('pmCreator1')
+        item2 = self.create('MeetingItem', **data)
+        item2.setOptionalAdvisers((self.vendors_uid,))
+        item2._update_after_edit()
+        self._give_advice(item2, self.vendors_uid, 'pmReviewer2', hide_during_redaction=True)
+        view = item2.restrictedTraverse('@@document-generation')
+        view()
+        helper = view.get_generation_context_helper()
+        self.assertEqual(helper.print_finance_advice('simple')[0]['type'], 'hidden_during_redaction')
+        self.assertEqual(helper.print_finance_advice('simple', show_hidden=True)[0]['type'], 'positive')
+        self.changeUser('pmCreator1')
+        self.assertEqual(helper.print_finance_advice('simple')[0]['type'], 'hidden_during_redaction')
+        self.assertEqual(helper.print_finance_advice('simple', show_hidden=True)[0]['type'], 'positive')
 
     def test_print_finance_advice_case_simple_not_given(self):
         cfg = self.meetingConfig
@@ -783,11 +800,25 @@ class testCustomViews(MeetingCommunesTestCase):
 
         result = helper.print_formatted_finance_advice(finance_used_cases=("simple_not_given",))
         self.assertTrue('avis non rendu' in result and 'avis positive' not in result)
+        # advice not given, the adviser is still the finance group
+        # when the item creator is linked to a person having a held_position
+        self.changeUser('siteadmin')
+        person = self.portal.contacts.get('person1')
+        person.userid = 'pmCreator1'
+        person.reindexObject(idxs=['userid'])
+        result = helper.print_formatted_finance_advice(finance_used_cases=("simple_not_given",))
+        self.assertEqual(result, "<p>Considérant l'avis non rendu par le Vendors</p>")
         self._give_advice(item2, self.vendors_uid, "pmReviewer2")
         # Simple advice should not have delay_infos
         self.assertDictEqual(item2.adviceIndex[self.vendors_uid]["delay_infos"], {})
         result = helper.print_formatted_finance_advice()
         self.assertTrue('avis positive' in result and "remis" in result)
+        # advice given, the adviser is the held_position of the advice creator
+        self.changeUser('siteadmin')
+        person.userid = 'pmReviewer2'
+        person.reindexObject(idxs=['userid'])
+        result = helper.print_formatted_finance_advice(finance_used_cases=("simple",))
+        self.assertTrue("avis positive du Assembly member 1 remis en date du" in result)
 
         # Item with initiative advice
         self.changeUser('pmCreator1')

@@ -4,7 +4,6 @@
 #
 
 from collections import OrderedDict
-from collective.contact.plonegroup.utils import get_person_from_userid
 from imio.helpers.content import get_user_fullname
 from imio.helpers.content import uuidToObject
 from imio.history.interfaces import IImioHistory
@@ -18,6 +17,7 @@ from Products.PloneMeeting.browser.views import ItemDocumentGenerationHelperView
 from Products.PloneMeeting.browser.views import MeetingDocumentGenerationHelperView
 from Products.PloneMeeting.utils import get_annexes
 from Products.MeetingCommunes.config import DEFAULT_FINANCE_ADVICES_TEMPLATE
+from Products.MeetingCommunes.config import FINANCE_ADVICE_PREFIXES
 from zope.component import getAdapter
 
 import cgi
@@ -151,56 +151,36 @@ class MCItemDocumentGenerationHelperView(ItemDocumentGenerationHelperView):
             finance_used_cases = ('initiative', 'legal', 'simple', 'simple_not_given', 'legal_not_given')
         if not finance_advices_template:
             finance_advices_template = DEFAULT_FINANCE_ADVICES_TEMPLATE
+        # cases in template order, print_finance_advice returns advices grouped by case
+        cases = [case for case in finance_advices_template if case in finance_used_cases]
         formatted_finance_advice = ""
-        finances_advices = {case: self.print_finance_advice(case)
-                            for case in finance_advices_template.keys()}
-        for case, advices in finances_advices.items():
-            if case not in finance_used_cases:
-                continue
-            for advice in advices:
-                if self.get_contact_infos(userid=advice['creator_id'])['held_position_label']:
-                    adviser = \
-                        self.get_contact_infos(userid=advice['creator_id'])['held_position_label']
-                else:
-                    adviser = advice['name']
-
-                formatted_finance_advice += finance_advices_template[case].format(
-                    type_translated=advice["type_translated"].lower(),
-                    adviser=adviser,
-                    prefix=self._get_prefix_for_finance_advice('prefix', advice),
-                    to=self._get_prefix_for_finance_advice('to', advice),
-                    by=self._get_prefix_for_finance_advice('by', advice),
-                    item_transmitted_on_localized=advice.get("item_transmitted_on_localized"),
-                    advice_given_on_localized=advice.get("advice_given_on_localized")
-                )
+        for advice in self.print_finance_advice(cases):
+            adviser, gender = self._get_finance_adviser_and_gender(advice)
+            prefixes = FINANCE_ADVICE_PREFIXES[gender]
+            formatted_finance_advice += finance_advices_template[advice['finance_case']].format(
+                type_translated=advice["type_translated"].lower(),
+                adviser=adviser,
+                prefix=prefixes['prefix'],
+                to=prefixes['to'],
+                by=prefixes['by'],
+                item_transmitted_on_localized=advice.get("item_transmitted_on_localized"),
+                advice_given_on_localized=advice.get("advice_given_on_localized")
+            )
         return formatted_finance_advice.encode('utf-8')
 
-    def _get_prefix_for_finance_advice(self, type, advice):
+    def _get_finance_adviser_and_gender(self, advice):
         """
-        Return prefix for a given finance advise
-        :param type: type of prefix, must be among 'prefix', 'by', 'to'
-        :param advice: advice for which prefix must be
-        :return:
+        Return the adviser to print for a given finance advice and its gender ('M' or 'F'):
+        the held position of the user that gave the advice if any, the finance group name otherwise.
         """
-        prefixes = {
-            ('prefix', 'M'): u'le',
-            ('prefix', 'F'): u'la',
-            ('by', 'M'): u'du',
-            ('by', 'F'): u'de la',
-            ('to', 'M'): u'au',
-            ('to', 'F'): u'à la',
-        }
-        if advice['type'] == 'not_given' \
-                or not self.get_contact_infos(userid=advice['creator_id'])['person']:
-            # We can't bind the adviser with a contact's person so we must guest the gender
-            if 'trice' in advice['name'].lower():
-                gender = 'F'
-            else:
-                gender = 'M'
-        else:  # we use the contact's gender
-            gender = get_person_from_userid(advice['creator_id']).gender
-
-        return prefixes[(type, gender)]
+        # creator_id is None when the advice is not given,
+        # get_contact_infos would then return the item creator infos
+        if advice['creator_id']:
+            contact_infos = self.get_contact_infos(userid=advice['creator_id'])
+            if contact_infos['person']:
+                return contact_infos['held_position_label'] or advice['name'], contact_infos['person'].gender
+        # no person linked to the adviser, guess the gender from the finance group name
+        return advice['name'], 'F' if 'trice' in advice['name'].lower() else 'M'
 
     def print_finance_advice(self, cases, show_hidden=False):
         """
@@ -235,7 +215,10 @@ class MCItemDocumentGenerationHelperView(ItemDocumentGenerationHelperView):
         finance_advice_ids = cfg.adapted().getUsedFinanceGroupIds()
 
         if finance_advice_ids:
-            advices = self.context.getAdviceDataFor(self.context.context)
+            advices = self.context.getAdviceDataFor(
+                self.context.context,
+                hide_advices_under_redaction=not show_hidden,
+                show_hidden_advice_data_to_group_advisers=False)
 
             for case in cases:
                 if case in ['initiative', 'legal', 'simple', 'simple_not_given', 'legal_not_given']:
@@ -246,33 +229,29 @@ class MCItemDocumentGenerationHelperView(ItemDocumentGenerationHelperView):
                         else:
                             continue
 
-                        # Change data if advice is hidden
-                        if 'hidden_during_redaction' in advice and \
-                           advice['hidden_during_redaction'] and not show_hidden:
-                            message = self.translate('hidden_during_redaction', domain='PloneMeeting')
-                            advice['type_translated'] = message
-                            advice['type'] = 'hidden_during_redaction'
-                            advice['comment'] = message
-
                         # check if advice was given on self initiative by the adviser
                         if advice['not_asked']:
-                            if case == 'initiative' and advice['advice_given_on']:
-                                result.append(advice)
+                            matches = case == 'initiative' and advice['advice_given_on']
                         else:
-                            # set date of transmission to adviser because the advice was asked by the agent
-                            advice['item_transmitted_on'] = self._getItemAdviceTransmissionDate(advice=advice)
-                            if advice['item_transmitted_on']:
-                                advice['item_transmitted_on_localized'] = \
-                                    self.display_date(date=advice['item_transmitted_on'])
-                            else:
-                                advice['item_transmitted_on_localized'] = ''
+                            # set date of transmission to adviser because the advice was asked by the agent,
+                            # only once as advice is the same for every case
+                            if 'item_transmitted_on' not in advice:
+                                advice['item_transmitted_on'] = self._getItemAdviceTransmissionDate(advice=advice)
+                                if advice['item_transmitted_on']:
+                                    advice['item_transmitted_on_localized'] = \
+                                        self.display_date(date=advice['item_transmitted_on'])
+                                else:
+                                    advice['item_transmitted_on_localized'] = ''
 
                             # If there is a delay then it is a legal advice. If not, it's a simple advice
                             if advice['delay']:
-                                if check_given_or_not_cases(advice, case, 'legal', 'legal_not_given'):
-                                    result.append(advice)
-                            elif check_given_or_not_cases(advice, case, 'simple', 'simple_not_given'):
-                                result.append(advice)
+                                matches = check_given_or_not_cases(advice, case, 'legal', 'legal_not_given')
+                            else:
+                                matches = check_given_or_not_cases(advice, case, 'simple', 'simple_not_given')
+                        if matches:
+                            # used by print_formatted_finance_advice to get the template of the advice
+                            advice['finance_case'] = case
+                            result.append(advice)
         return result
 
     def _get_advice(self, adviser_id=None):

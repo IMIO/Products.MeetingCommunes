@@ -78,6 +78,12 @@ DEFAULT_FINANCE_ADVICES_TEMPLATE = {
         u"remis en date du {advice_given_on_localized},</p>"
 }
 
+# {prefix}, {by} and {to} used in finance advices templates, by gender of the adviser
+FINANCE_ADVICE_PREFIXES = {
+    'M': {'prefix': u'le', 'by': u'du', 'to': u'au'},
+    'F': {'prefix': u'la', 'by': u'de la', 'to': u'à la'},
+}
+
 SAMPLE_TEXT = u"<p><strong>Lorem ipsum dolor sit amet</strong>, consectetur adipiscing elit. " \
     u"Aliquam efficitur sapien quam, vitae auctor augue iaculis eget. <BR />Nulla blandit enim lectus. " \
     u"Ut in nunc ligula. Nunc nec magna et mi dictum molestie eu vitae est.<BR />Vestibulum justo erat, " \
