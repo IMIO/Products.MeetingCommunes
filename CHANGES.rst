@@ -18,6 +18,18 @@ The Products.MeetingCommunes version must be the same as the Products.PloneMeeti
   the waiting advices state and the advice is set to `advice_given`, and that a not
   signed advice stays hidden.
   [gbastien]
+- Fixed `MCItemDocumentGenerationHelperView.print_formatted_finance_advice`
+  that printed the held position of the item creator for a not given finance
+  advice instead of the finance group name.
+  Contact infos are now computed once by advice and `print_finance_advice`
+  is called once for every used cases, it stores the matching case in
+  the `finance_case` key of returned advices.
+  [gbastien]
+- Fixed `MCItemDocumentGenerationHelperView.print_finance_advice(show_hidden=True)`
+  that still hid advices hidden during redaction, hidden advices are now
+  managed by `MeetingItem.getAdviceDataFor(hide_advices_under_redaction)`,
+  they are also hidden to the advisers of the group.
+  [gbastien]
 
 4.2.16 (2025-12-22)
 -------------------
